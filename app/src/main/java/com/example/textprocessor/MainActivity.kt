@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,16 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 
 // ======================= DATA CLASSES =======================
-
-data class TextStats(
-    val characters: Int = 0,
-    val words: Int = 0,
-    val lines: Int = 1,
-    val paragraphs: Int = 0
-)
 
 data class ActionItem(
     val text: String,
@@ -55,120 +50,6 @@ data class FeatureItem(
     val iconBg: Color,
     val iconTint: Color
 )
-
-// ======================= TEXT PROCESSING FUNCTIONS =======================
-
-object TextProcessor {
-
-    private val markdownBlockquoteRegex = Regex("(?m)^[ \\t]*>[ \\t]+")
-    private val markdownHeadersRegex = Regex("(?m)^[ \\t]*#+\\s*")
-    private val markdownListsRegex = Regex("(?m)^[ \\t]*[-*•▪◦‣][ \\t]+")
-    private val markdownNumListsRegex = Regex("(?m)^[ \\t]*\\d+[.)][ \\t]+")
-    private val doubleSpacesRegex = Regex("[ \\t]{2,}")
-    private val multiNewlinesRegex = Regex("\\n{3,}")
-    private val wordsRegex = Regex("[\\p{L}\\p{N}]+(?:[-'][\\p{L}\\p{N}]+)*")
-
-    // Массив реальных скрытых символов Unicode для мгновенной зачистки в один проход
-    private val hiddenChars = listOf(
-        '\uFEFF', '\u200B', '\u200C', '\u200D', '\u2060',
-        '\u00AD', '\u00A0', '\u202F', '\u200E', '\u200F'
-    )
-
-    fun removeHiddenChars(input: String): String {
-        if (input.isEmpty()) return ""
-        var result = input
-
-        // Очистка всех невидимых байтов Unicode за один легкий цикл
-        hiddenChars.forEach { ch ->
-            result = result.replace(ch, ' ')
-        }
-
-        // Очистка синтаксиса разметки Markdown и escape-слэшей
-        result = result.replace(Regex("\\\\([*_\\-.!#\\[\\]()`>+])"), "$1")
-        result = result.replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
-        result = result.replace(Regex("__(.+?)__"), "$1")
-        result = result.replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
-        result = result.replace(Regex("(?<!_)_(?!_)(.+?)(?<!_)_(?!_)"), "$1")
-
-        result = markdownHeadersRegex.replace(result, "")
-        result = markdownBlockquoteRegex.replace(result, "")
-        result = markdownListsRegex.replace(result, "")
-        result = markdownNumListsRegex.replace(result, "")
-
-        // Посимвольный перебор для безопасного удаления эмодзи без падения Regex
-        val nullTailSb = java.lang.StringBuilder()
-        for (ch in result) {
-            val type = Character.getType(ch).toByte()
-            if (type != Character.SURROGATE &&
-                type != Character.OTHER_SYMBOL &&
-                ch.code !in 0x2600..0x27BF &&
-                ch.code !in 0x2300..0x23FF &&
-                ch.code !in 0x2B00..0x2BFF) {
-                nullTailSb.append(ch)
-            }
-        }
-        result = nullTailSb.toString()
-
-        result = result.lines().joinToString("\n") { line ->
-            doubleSpacesRegex.replace(line, " ").trim()
-        }
-
-        return multiNewlinesRegex.replace(result, "\n\n").trim()
-    }
-
-    fun removeExtraSpaces(input: String): String {
-        if (input.isEmpty()) return ""
-        return input.split("\n").joinToString("\n") { line ->
-            line.replace(Regex("[ \\t]+"), " ").trim()
-        }.trim()
-    }
-
-    fun toSingleLine(input: String): String {
-        if (input.isEmpty()) return ""
-        return input.replace(Regex("\\r\\n|\\r|\\n"), " ").replace(Regex("[ \\t]+"), " ").trim()
-    }
-
-    fun fixParagraphs(input: String): String {
-        if (input.isEmpty()) return ""
-        var result = input.replace(Regex("\\r\\n|\\r"), "\n")
-        result = result.lines().joinToString("\n") { it.trimEnd() }
-        result = multiNewlinesRegex.replace(result, "\n\n").trim()
-        return result.lines().joinToString("\n") { it.trimStart() }
-    }
-
-    fun smartNormalize(input: String): String {
-        if (input.isEmpty()) return ""
-        var result = input
-
-        result = result.replace('«', '"')
-        result = result.replace('»', '"')
-        result = result.replace('“', '"')
-        result = result.replace('”', '"')
-        result = result.replace('„', '"')
-
-        result = result.replace(" — ", " - ")
-        result = result.replace(" – ", " - ")
-        result = result.replace(Regex("\\s+[-–—]{2,}\\s+"), " - ")
-
-        return result.replace(Regex("\\.{3,}"), "…")
-    }
-
-    fun fullClean(input: String): String {
-        var res = removeHiddenChars(input)
-        res = fixParagraphs(res)
-        res = smartNormalize(res)
-        return removeExtraSpaces(res)
-    }
-
-    fun computeStats(text: String): TextStats {
-        if (text.isEmpty()) return TextStats()
-        val chars = text.length
-        val words = wordsRegex.findAll(text).count()
-        val lines = text.split("\n").size
-        val paragraphs = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }.size
-        return TextStats(chars, words, lines, paragraphs)
-    }
-}
 
 // ======================= COLORS / THEME =======================
 
@@ -185,6 +66,7 @@ private val IconBgIndigo = Color(0xFFEDEBFE)
 // ======================= MAIN ACTIVITY =======================
 
 class MainActivity : ComponentActivity() {
+    private val processorViewModel: TextProcessorViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -196,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = BackgroundGray) {
-                    TextProcessorScreen()
+                    TextProcessorScreen(processorViewModel)
                 }
             }
         }
@@ -205,25 +87,21 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TextProcessorScreen() {
+fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
     val context = LocalContext.current
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
-    val coroutineScope = rememberCoroutineScope()
-
-    var inputText by remember { mutableStateOf("") }
-    var outputText by remember { mutableStateOf("") }
-    var showFeaturesSection by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
-
-    val inputStats = remember(inputText) { TextProcessor.computeStats(inputText) }
-    val outputStats = remember(outputText) { TextProcessor.computeStats(outputText) }
+    val inputText = viewModel.inputText
+    val outputText = viewModel.outputText
+    val inputStats = viewModel.inputStats
+    val outputStats = viewModel.outputStats
+    val selectedTab = viewModel.selectedTab
+    var showFeaturesSection by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
-
-    val onAction: (String) -> Unit = { processedText ->
-        outputText = processedText
-        selectedTab = 1
-        coroutineScope.launch {
-            scrollState.animateScrollTo(0)
+    LaunchedEffect(selectedTab) { scrollState.animateScrollTo(0) }
+    LaunchedEffect(viewModel.errorMessage) {
+        viewModel.errorMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            viewModel.clearError()
         }
     }
 
@@ -251,7 +129,7 @@ fun TextProcessorScreen() {
                 modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 12.dp)
             )
 
-            TabRow(
+            PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = BackgroundGray,
                 contentColor = AccentBlue,
@@ -260,12 +138,12 @@ fun TextProcessorScreen() {
             ) {
                 Tab(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = { viewModel.selectTab(0) },
                     text = { Text("Исходный текст", fontSize = 14.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
                 )
                 Tab(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    onClick = { viewModel.selectTab(1) },
                     text = { Text("Обработанный текст", fontSize = 14.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
                 )
             }
@@ -276,23 +154,26 @@ fun TextProcessorScreen() {
                 if (selectedTab == 0) {
                     InputCard(
                         inputText = inputText,
-                        onInputChange = { inputText = it },
+                        onInputChange = viewModel::updateInput,
                         stats = inputStats,
-                        onClear = { inputText = ""; outputText = "" },
+                        onClear = viewModel::clearInput,
                         onPaste = {
                             val clipData = clipboardManager.primaryClip
                             if (clipData != null && clipData.itemCount > 0) {
-                                inputText = clipData.getItemAt(0).coerceToText(context).toString()
+                                viewModel.updateInput(clipData.getItemAt(0).coerceToText(context)?.toString().orEmpty())
                             }
                         }
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    ActionButtonsSection(onAction = onAction, inputText = inputText)
+                    ActionButtonsSection(onAction = viewModel::process, inputText = inputText, isProcessing = viewModel.isProcessing)
+                    if (viewModel.isProcessing) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
                 } else {
                     OutputCard(
                         outputText = outputText,
                         stats = outputStats,
-                        onClear = { outputText = "" },
+                        onClear = viewModel::clearOutput,
                         onCopy = {
                             val clip = ClipData.newPlainText("Processed Text", outputText)
                             clipboardManager.setPrimaryClip(clip)
@@ -318,13 +199,13 @@ fun InputCard(inputText: String, onInputChange: (String) -> Unit, stats: TextSta
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Текст для очистки", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onPaste, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.ContentPaste, null, tint = AccentBlue, modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Delete, null, tint = Color(0xFFDC3545), modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = onPaste, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.ContentPaste, "Вставить текст", tint = AccentBlue, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Delete, "Очистить текст", tint = Color(0xFFDC3545), modifier = Modifier.size(18.dp)) }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
-                value = inputText, onValueChange = onInputChange, modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                value = inputText, onValueChange = onInputChange, modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 350.dp),
                 placeholder = { Text("Вставьте ваш текст сюда для очистки...", color = TextSecondary, fontSize = 14.sp) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AccentBlue, unfocusedBorderColor = BorderGray),
@@ -348,8 +229,8 @@ fun OutputCard(outputText: String, stats: TextStats, onClear: () -> Unit, onCopy
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Результат", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onCopy, enabled = outputText.isNotEmpty(), modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.ContentCopy, null, tint = AccentBlue, modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Delete, null, tint = Color(0xFFDC3545), modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = onCopy, enabled = outputText.isNotEmpty(), modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.ContentCopy, "Копировать результат", tint = AccentBlue, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Delete, "Очистить текст", tint = Color(0xFFDC3545), modifier = Modifier.size(18.dp)) }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -381,11 +262,11 @@ fun OutputCard(outputText: String, stats: TextStats, onClear: () -> Unit, onCopy
 }
 
 @Composable
-fun ActionButtonsSection(onAction: (String) -> Unit, inputText: String) {
+fun ActionButtonsSection(onAction: ((String) -> String) -> Unit, inputText: String, isProcessing: Boolean) {
     val actions = listOf(
         ActionItem("Убрать пробелы", Icons.Filled.ContentCut) { TextProcessor.removeExtraSpaces(it) },
         ActionItem("Одна строка", Icons.Filled.Description) { TextProcessor.toSingleLine(it) },
-        ActionItem("Исправить абзацы", Icons.Filled.FormatAlignLeft) { TextProcessor.fixParagraphs(it) },
+        ActionItem("Исправить абзацы", Icons.AutoMirrored.Filled.FormatAlignLeft) { TextProcessor.fixParagraphs(it) },
         ActionItem("Нормализовать", Icons.Filled.AutoFixHigh) { TextProcessor.smartNormalize(it) }
     )
 
@@ -394,22 +275,22 @@ fun ActionButtonsSection(onAction: (String) -> Unit, inputText: String) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.take(2).forEach { action ->
-                ActionButton(action, onClick = { onAction(action.transform(inputText)) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty())
+                ActionButton(action, onClick = { onAction(action.transform) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty() && !isProcessing)
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.drop(2).forEach { action ->
-                ActionButton(action, onClick = { onAction(action.transform(inputText)) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty())
+                ActionButton(action, onClick = { onAction(action.transform) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty() && !isProcessing)
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
         Button(
-            onClick = { onAction(TextProcessor.fullClean(inputText)) },
+            onClick = { onAction(TextProcessor::fullClean) },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-            enabled = inputText.isNotEmpty()
+            enabled = inputText.isNotEmpty() && !isProcessing
         ) {
             Icon(Icons.Filled.CleaningServices, null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -439,9 +320,9 @@ fun ActionButton(action: ActionItem, onClick: () -> Unit, modifier: Modifier = M
 @Composable
 fun FeaturesSection(expanded: Boolean, onToggle: () -> Unit) {
     val features = listOf(
-        FeatureItem("Удаление скрытых символов", "Очистка от невидимых байтов Unicode и мусора", Icons.Filled.VisibilityOff, IconBgBlue, AccentBlue),
-        FeatureItem("Очистка Markdown", "Удаление заголовков, списков и форматирования", Icons.Filled.Code, IconBgGreen, Color(0xFF28A745)),
-        FeatureItem("Умная типографика", "Замена кавычек, тире и многоточий на правильные", Icons.Filled.FormatQuote, IconBgIndigo, Color(0xFF6610F2))
+        FeatureItem("Удаление скрытых символов", "Очистка скрытого форматирования с сохранением Unicode", Icons.Filled.VisibilityOff, IconBgBlue, AccentBlue),
+        FeatureItem("Очистка Markdown", "Удаление разметки без потери слов, чисел и ссылок", Icons.Filled.Code, IconBgGreen, Color(0xFF28A745)),
+        FeatureItem("Умная типографика", "Прямые кавычки, дефисы и обычные многоточия", Icons.Filled.FormatQuote, IconBgIndigo, Color(0xFF6610F2))
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
