@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,8 @@ class MainActivity : ComponentActivity() {
 fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val inputText = viewModel.inputText
     val outputText = viewModel.outputText
@@ -196,6 +200,9 @@ fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
 
                 Spacer(modifier = Modifier.height(16.dp))
                 FeaturesSection(expanded = showFeaturesSection, onToggle = { showFeaturesSection = !showFeaturesSection })
+                TextButton(onClick = { uriHandler.openUri(privacyPolicyUrl) }) {
+                    Text(stringResource(R.string.privacy_policy))
+                }
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }

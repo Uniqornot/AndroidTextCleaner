@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">TextProcessor</string>
+    <string name="privacy_policy">Политика конфиденциальности</string>
+    <string name="privacy_policy_url" translatable="false">https://github.com/Uniqornot/AndroidTextCleaner/blob/google-play/docs/privacy.md</string>
 </resources>

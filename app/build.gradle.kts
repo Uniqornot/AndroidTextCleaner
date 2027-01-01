@@ -12,7 +12,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.textprocessor"
+        applicationId = "io.github.uniqornot.androidtextcleaner"
         minSdk = 24
         targetSdk = 36
         versionCode = 3
