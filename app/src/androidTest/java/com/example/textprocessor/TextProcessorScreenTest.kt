@@ -35,6 +35,13 @@ class TextProcessorScreenTest {
         }
     }
 
+    @Test fun homoglyphs_showConvertedText() {
+        compose.onNode(hasSetTextAction()).performTextInput("Сосна")
+        compose.onNodeWithText("Гомоглифы").performScrollTo().performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Cocнa").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Cocнa").assertExists()
+    }
+
     @Test fun pureLogic_matchesAndroidRuntimeUnicodeBehavior() {
         val text = "𝄞 𠀀 😀 👩‍💻 می‌روم −2 --help 2 * 3 * 4"
         assertEquals(text, TextProcessor.fullClean(text))

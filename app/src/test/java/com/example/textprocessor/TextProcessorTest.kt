@@ -52,6 +52,23 @@ class TextProcessorTest(private val input: String, private val expected: String)
 }
 
 class TextProcessorEdgeTest {
+    @Test fun homoglyphs_preserveCaseAndUnmappedCharacters() {
+        val source = "АВЕКМНОРСТУХ аеорсух ІіЈјЅѕ\r\nЁж 42 😀 abc"
+        val expected = "ABEKMHOPCTYX aeopcyx IiJjSs\r\nЁж 42 😀 abc"
+        assertEquals(expected, TextProcessor.replaceWithHomoglyphs(source))
+        assertEquals(expected, TextProcessor.replaceWithHomoglyphs(expected))
+        assertEquals("", TextProcessor.replaceWithHomoglyphs(""))
+    }
+
+    @Test fun homoglyphs_preserveLinksAndCode() {
+        val source = "**https://пример.рф/сосна** `Сосна` Сосна"
+        assertEquals(
+            "**https://пример.рф/сосна** `Сосна` Cocнa",
+            TextProcessor.replaceWithHomoglyphs(source)
+        )
+        assertEquals("Сосна", TextProcessor.fullClean("Сосна"))
+    }
+
     @Test fun individualActions_protectLinksAndCode() {
         val url = "HTTPS://example.org/a...b/—x?q=1"
         for (action in listOf(TextProcessor::removeHiddenChars, TextProcessor::smartNormalize,

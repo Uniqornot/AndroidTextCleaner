@@ -24,6 +24,19 @@ object TextProcessor {
     )
     private val markup = listOf("***", "___", "**", "__", "*", "_")
 
+    private val homoglyphs = mapOf(
+        'А' to 'A', 'В' to 'B', 'Е' to 'E', 'К' to 'K', 'М' to 'M', 'Н' to 'H',
+        'О' to 'O', 'Р' to 'P', 'С' to 'C', 'Т' to 'T', 'У' to 'Y', 'Х' to 'X',
+        'а' to 'a', 'е' to 'e', 'о' to 'o', 'р' to 'p', 'с' to 'c', 'у' to 'y', 'х' to 'x',
+        'І' to 'I', 'і' to 'i', 'Ј' to 'J', 'ј' to 'j', 'Ѕ' to 'S', 'ѕ' to 's'
+    )
+
+    fun replaceWithHomoglyphs(input: String): String = protect(input) { text ->
+        buildString(text.length) {
+            for (char in text) append(homoglyphs[char] ?: char)
+        }
+    }
+
     fun removeHiddenChars(input: String): String = protect(input, ::stripFormatting)
     fun smartNormalize(input: String): String = protect(input, ::normalizeTypography)
     fun denormalizeQuotes(input: String): String = protect(input, ::normalizeQuotes)

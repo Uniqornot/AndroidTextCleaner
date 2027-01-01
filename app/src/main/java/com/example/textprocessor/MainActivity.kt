@@ -3,6 +3,7 @@ package com.example.textprocessor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val inputText = viewModel.inputText
     val outputText = viewModel.outputText
@@ -165,7 +168,14 @@ fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
                         }
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    ActionButtonsSection(onAction = viewModel::process, inputText = inputText, isProcessing = viewModel.isProcessing)
+                    ActionButtonsSection(
+                        onAction = { transform ->
+                            focusManager.clearFocus()
+                            viewModel.process(transform)
+                        },
+                        inputText = inputText,
+                        isProcessing = viewModel.isProcessing
+                    )
                     if (viewModel.isProcessing) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
@@ -177,7 +187,9 @@ fun TextProcessorScreen(viewModel: TextProcessorViewModel) {
                         onCopy = {
                             val clip = ClipData.newPlainText("Processed Text", outputText)
                             clipboardManager.setPrimaryClip(clip)
-                            Toast.makeText(context, "Скопировано в буфер", Toast.LENGTH_SHORT).show()
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                Toast.makeText(context, "Скопировано в буфер", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 }
@@ -267,21 +279,29 @@ fun ActionButtonsSection(onAction: ((String) -> String) -> Unit, inputText: Stri
         ActionItem("Убрать пробелы", Icons.Filled.ContentCut) { TextProcessor.removeExtraSpaces(it) },
         ActionItem("Одна строка", Icons.Filled.Description) { TextProcessor.toSingleLine(it) },
         ActionItem("Исправить абзацы", Icons.AutoMirrored.Filled.FormatAlignLeft) { TextProcessor.fixParagraphs(it) },
-        ActionItem("Нормализовать", Icons.Filled.AutoFixHigh) { TextProcessor.smartNormalize(it) }
+        ActionItem("Нормализовать", Icons.Filled.AutoFixHigh) { TextProcessor.smartNormalize(it) },
+        ActionItem("Гомоглифы", Icons.Filled.Abc, TextProcessor::replaceWithHomoglyphs)
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Быстрые действия", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary, modifier = Modifier.padding(bottom = 12.dp))
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.take(2).forEach { action ->
-                ActionButton(action, onClick = { onAction(action.transform) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty() && !isProcessing)
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.drop(2).forEach { action ->
-                ActionButton(action, onClick = { onAction(action.transform) }, modifier = Modifier.weight(1f), enabled = inputText.isNotEmpty() && !isProcessing)
+        val enabled = inputText.isNotEmpty() && !isProcessing
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { action ->
+                        ActionButton(
+                            action = action,
+                            onClick = { onAction(action.transform) },
+                            modifier = Modifier.weight(1f),
+                            enabled = enabled
+                        )
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -322,7 +342,8 @@ fun FeaturesSection(expanded: Boolean, onToggle: () -> Unit) {
     val features = listOf(
         FeatureItem("Удаление скрытых символов", "Очистка скрытого форматирования с сохранением Unicode", Icons.Filled.VisibilityOff, IconBgBlue, AccentBlue),
         FeatureItem("Очистка Markdown", "Удаление разметки без потери слов, чисел и ссылок", Icons.Filled.Code, IconBgGreen, Color(0xFF28A745)),
-        FeatureItem("Умная типографика", "Прямые кавычки, дефисы и обычные многоточия", Icons.Filled.FormatQuote, IconBgIndigo, Color(0xFF6610F2))
+        FeatureItem("Умная типографика", "Прямые кавычки, дефисы и обычные многоточия", Icons.Filled.FormatQuote, IconBgIndigo, Color(0xFF6610F2)),
+        FeatureItem("Гомоглифы", "Замена похожих кириллических букв латинскими", Icons.Filled.Abc, IconBgBlue, AccentBlue)
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
